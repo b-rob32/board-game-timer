@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="Full-screen tabletop chess-style turn timer for Catan and 2–6 player board games. Clear from across the table, works offline." />
+  <meta name="theme-color" content="#121417" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Board Timer" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Board Game Timer — Tabletop Turn Clock</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- ==================== SETUP SCREEN ==================== -->
+  <main id="setup-view" class="view setup-view" aria-label="Game Setup">
+    <div class="setup-container">
+      <header class="setup-header">
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+              <circle cx="16" cy="17" r="11" stroke="currentColor" stroke-width="2.5" />
+              <path d="M16 11v6l4 2.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M12.5 3.5h7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div>
+            <h1>Tabletop Clock</h1>
+            <p class="subtitle">Chess-style turn timer for Catan &amp; board games</p>
+          </div>
+        </div>
+      </header>
+
+      <!-- Resume Banner (hidden unless saved game exists) -->
+      <section id="resume-banner" class="resume-banner hidden" aria-label="Resume saved game">
+        <div class="resume-info">
+          <span class="resume-title">Game in progress</span>
+          <span id="resume-details" class="resume-details"></span>
+        </div>
+        <div class="resume-actions">
+          <button type="button" id="btn-resume-saved" class="btn-resume">Resume</button>
+          <button type="button" id="btn-discard-saved" class="btn-discard" aria-label="Discard saved game">✕</button>
+        </div>
+      </section>
+
+      <!-- Player Count -->
+      <section class="setup-section" aria-labelledby="label-players">
+        <div class="section-label-row">
+          <h2 id="label-players">Players</h2>
+          <span class="section-hint">2–6 players</span>
+        </div>
+        <div class="segmented-control" id="player-count-control" role="radiogroup" aria-label="Number of players">
+          <button type="button" class="seg-btn" data-count="2" role="radio" aria-checked="false">2</button>
+          <button type="button" class="seg-btn" data-count="3" role="radio" aria-checked="false">3</button>
+          <button type="button" class="seg-btn active" data-count="4" role="radio" aria-checked="true">4</button>
+          <button type="button" class="seg-btn" data-count="5" role="radio" aria-checked="false">5</button>
+          <button type="button" class="seg-btn" data-count="6" role="radio" aria-checked="false">6</button>
+        </div>
+      </section>
+
+      <!-- Max Game Duration -->
+      <section class="setup-section" aria-labelledby="label-duration">
+        <div class="section-label-row">
+          <h2 id="label-duration">Max Game Length</h2>
+          <span class="section-hint">Split evenly</span>
+        </div>
+
+        <div class="preset-row" id="time-presets" role="group" aria-label="Game duration presets">
+          <button type="button" class="preset-btn" data-minutes="30">30m</button>
+          <button type="button" class="preset-btn" data-minutes="45">45m</button>
+          <button type="button" class="preset-btn active" data-minutes="60">60m</button>
+          <button type="button" class="preset-btn" data-minutes="90">90m</button>
+          <button type="button" class="preset-btn" data-minutes="120">2h</button>
+        </div>
+
+        <div class="custom-time-row">
+          <button type="button" id="btn-time-minus" class="stepper-btn" aria-label="Decrease 5 minutes">−5</button>
+          <div class="custom-time-input-wrap">
+            <input
+              type="number"
+              id="input-total-minutes"
+              min="2"
+              max="360"
+              step="1"
+              value="60"
+              inputmode="numeric"
+              aria-label="Total game minutes"
+            />
+            <span class="input-unit">min total</span>
+          </div>
+          <button type="button" id="btn-time-plus" class="stepper-btn" aria-label="Increase 5 minutes">+5</button>
+        </div>
+
+        <div class="split-callout" aria-live="polite">
+          <span class="split-label">Each player gets</span>
+          <strong id="per-player-preview" class="split-value">15:00</strong>
+        </div>
+      </section>
+
+      <!-- Player Roster -->
+      <section class="setup-section" aria-labelledby="label-roster">
+        <div class="section-label-row">
+          <h2 id="label-roster">Turn Order &amp; Colors</h2>
+          <button type="button" id="btn-shuffle-players" class="text-action-btn" title="Randomize turn order">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="16 3 21 3 21 8"></polyline>
+              <line x1="4" y1="20" x2="21" y2="3"></line>
+              <polyline points="21 16 21 21 16 21"></polyline>
+              <line x1="15" y1="15" x2="21" y2="21"></line>
+              <line x1="4" y1="4" x2="9" y2="9"></line>
+            </svg>
+            Shuffle
+          </button>
+        </div>
+        <div id="player-roster" class="player-roster"></div>
+      </section>
+
+      <footer class="setup-footer">
+        <button type="button" id="btn-start-game" class="btn-primary-start">
+          Start Game
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v14l11-7-11-7z" />
+          </svg>
+        </button>
+      </footer>
+    </div>
+  </main>
+
+  <!-- ==================== ACTIVE GAME SCREEN ==================== -->
+  <section id="game-view" class="view game-view hidden" aria-label="Active Game Timer">
+    <!-- Top Control Bar -->
+    <header class="game-topbar">
+      <div class="topbar-group">
+        <button type="button" id="btn-pause" class="control-pill" aria-label="Pause timer">
+          <svg id="icon-pause" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4.5" height="14" rx="1.2" />
+            <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" />
+          </svg>
+          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.14v14l11-7-11-7z" />
+          </svg>
+          <span id="label-pause">Pause</span>
+        </button>
+
+        <button type="button" id="btn-undo" class="control-pill" aria-label="Undo last turn" disabled>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14L4 9l5-5" />
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+          </svg>
+          <span>Undo</span>
+        </button>
+      </div>
+
+      <div class="topbar-group">
+        <button type="button" id="btn-mute" class="control-pill icon-only" aria-label="Mute sounds" aria-pressed="false">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+            <line x1="23" y1="9" x2="17" y2="15" />
+            <line x1="17" y1="9" x2="23" y2="15" />
+          </svg>
+        </button>
+
+        <button type="button" id="btn-reset" class="control-pill" aria-label="Reset or end game">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+          <span>Reset</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Full-Screen Tap Surface -->
+    <div id="tap-surface" class="tap-surface" role="button" tabindex="0" aria-label="End current turn and start next player">
+      <div class="turn-header">
+        <div id="status-badge" class="status-badge hidden" aria-live="assertive"></div>
+        <div id="active-player-name" class="active-player-name">Red</div>
+        <div id="turn-meta" class="turn-meta">Round 1 · Next: Blue</div>
+      </div>
+
+      <div id="main-clock" class="main-clock" aria-live="off">15:00</div>
+
+      <div class="progress-track" aria-hidden="true">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+
+      <div id="tap-hint" class="tap-hint">Tap anywhere to end turn</div>
+
+      <!-- Paused Overlay -->
+      <div id="paused-overlay" class="paused-overlay hidden" aria-hidden="true">
+        <div class="paused-badge">PAUSED</div>
+        <div class="paused-sub">Tap anywhere to resume</div>
+      </div>
+    </div>
+
+    <!-- Bottom Strip of All Players -->
+    <footer id="player-strip" class="player-strip" aria-label="All players remaining time"></footer>
+  </section>
+
+  <!-- ==================== COLOR PICKER POPOVER ==================== -->
+  <div id="color-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="color-modal-title">
+    <div class="modal-card color-modal-card">
+      <div class="modal-header">
+        <h3 id="color-modal-title">Choose Player Color</h3>
+        <button type="button" id="btn-close-color" class="modal-close" aria-label="Close">✕</button>
+      </div>
+      <div id="color-swatch-grid" class="color-swatch-grid"></div>
+    </div>
+  </div>
+
+  <!-- ==================== RESET / SUMMARY MODAL ==================== -->
+  <div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="reset-modal-title">End or Restart Game?</h3>
+        <button type="button" id="btn-cancel-reset" class="modal-close" aria-label="Close">✕</button>
+      </div>
+      <p class="modal-desc">Timer is paused while this menu is open.</p>
+      <div id="summary-list" class="summary-list"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-restart-same" class="modal-btn modal-btn-secondary">Restart Same Setup</button>
+        <button type="button" id="btn-back-setup" class="modal-btn modal-btn-danger">Back to Setup</button>
+        <button type="button" id="btn-resume-modal" class="modal-btn modal-btn-ghost">Keep Playing</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
