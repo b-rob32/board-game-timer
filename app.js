@@ -54,12 +54,16 @@
   const btnResumeSaved = $('btn-resume-saved');
   const btnDiscardSaved = $('btn-discard-saved');
   const playerCountControl = $('player-count-control');
+  const splitModeToggle = $('split-mode-toggle');
   const timePresets = $('time-presets');
   const inputTotalMinutes = $('input-total-minutes');
   const btnTimeMinus = $('btn-time-minus');
   const btnTimePlus = $('btn-time-plus');
+  const splitLabel = $('split-label');
   const perPlayerPreview = $('per-player-preview');
+  const allocationBar = $('allocation-bar');
   const playerRoster = $('player-roster');
+  const btnResetEven = $('btn-reset-even');
   const btnShufflePlayers = $('btn-shuffle-players');
   const btnStartGame = $('btn-start-game');
 
@@ -206,6 +210,8 @@
     return PALETTE.slice(0, 6).map((c) => ({
       colorId: c.id,
       customName: '',
+      allocatedSec: 900,
+      locked: false,
     }));
   }
 
@@ -213,6 +219,7 @@
     const fallback = {
       playerCount: 4,
       totalMinutes: 60,
+      splitMode: 'even',
       muted: false,
       players: getDefaultPlayers(),
     };
@@ -220,14 +227,22 @@
       const raw = localStorage.getItem(STORAGE_SETUP_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
+      const playerCount = clampInt(parsed.playerCount, 2, 6, 4);
+      const totalMinutes = clampInt(parsed.totalMinutes, 2, 360, 60);
+      const defaultSec = Math.round((totalMinutes * 60) / playerCount);
       return {
-        playerCount: clampInt(parsed.playerCount, 2, 6, 4),
-        totalMinutes: clampInt(parsed.totalMinutes, 2, 360, 60),
+        playerCount,
+        totalMinutes,
+        splitMode: parsed.splitMode === 'custom' ? 'custom' : 'even',
         muted: Boolean(parsed.muted),
         players: Array.isArray(parsed.players) && parsed.players.length === 6
           ? parsed.players.map((p, i) => ({
               colorId: getColorById(p?.colorId || PALETTE[i].id).id,
               customName: typeof p?.customName === 'string' ? p.customName.slice(0, 18) : '',
+              allocatedSec: typeof p?.allocatedSec === 'number' && p.allocatedSec > 0
+                ? Math.round(p.allocatedSec)
+                : defaultSec,
+              locked: Boolean(p?.locked),
             }))
           : getDefaultPlayers(),
       };
@@ -285,6 +300,178 @@
     return Math.round((totalMinutes * 60 * 1000) / playerCount);
   }
 
+  function getMinSec(totalMinutes, playerCount) {
+    const totalSec = totalMinutes * 60;
+    if (totalSec >= playerCount * 60) return 60;
+    return Math.max(15, Math.floor(totalSec / (playerCount * 2)));
+  }
+
+  function getButtonStepSec(totalMinutes) {
+    return totalMinutes >= 10 ? 60 : 15;
+  }
+
+  function getSliderStepSec(totalMinutes) {
+    return totalMinutes >= 10 ? 30 : 15;
+  }
+
+  function resetEvenAllocations() {
+    const totalSec = setupState.totalMinutes * 60;
+    const count = setupState.playerCount;
+    const each = Math.floor(totalSec / count);
+    let rem = totalSec - each * count;
+    for (let i = 0; i < count; i++) {
+      setupState.players[i].allocatedSec = each + (rem > 0 ? 1 : 0);
+      setupState.players[i].locked = false;
+      if (rem > 0) rem -= 1;
+    }
+  }
+
+  function normalizeCustomAllocations() {
+    const count = setupState.playerCount;
+    const totalSec = setupState.totalMinutes * 60;
+    const minSec = getMinSec(setupState.totalMinutes, count);
+    const active = setupState.players.slice(0, count);
+
+    const currentSum = active.reduce((acc, p) => acc + (p.allocatedSec > 0 ? p.allocatedSec : 0), 0);
+    if (currentSum <= 0) {
+      resetEvenAllocations();
+      return;
+    }
+
+    // Scale proportionally to totalSec while enforcing minSec floor
+    const scaled = active.map((p) => Math.max(minSec, Math.round((p.allocatedSec / currentSum) * totalSec)));
+    let diff = totalSec - scaled.reduce((a, b) => a + b, 0);
+
+    // Fix rounding / floor-clamping residual without violating minSec
+    let guard = 0;
+    while (diff !== 0 && guard < 10000) {
+      guard += 1;
+      if (diff > 0) {
+        // Add 1s to players in round-robin
+        for (let i = 0; i < count && diff > 0; i++) {
+          scaled[i] += 1;
+          diff -= 1;
+        }
+      } else {
+        // Subtract 1s from players that have slack above minSec (largest first)
+        const candidates = scaled
+          .map((sec, idx) => ({ sec, idx }))
+          .filter((item) => item.sec > minSec)
+          .sort((a, b) => b.sec - a.sec);
+        if (candidates.length === 0) break;
+        for (let i = 0; i < candidates.length && diff < 0; i++) {
+          scaled[candidates[i].idx] -= 1;
+          diff += 1;
+        }
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      setupState.players[i].allocatedSec = scaled[i];
+    }
+  }
+
+  function getPlayerMaxSec(targetIdx) {
+    const count = setupState.playerCount;
+    const totalSec = setupState.totalMinutes * 60;
+    const minSec = getMinSec(setupState.totalMinutes, count);
+
+    let lockedOthersSum = 0;
+    let unlockedOthersCount = 0;
+    for (let i = 0; i < count; i++) {
+      if (i === targetIdx) continue;
+      if (setupState.players[i].locked) {
+        lockedOthersSum += setupState.players[i].allocatedSec;
+      } else {
+        unlockedOthersCount += 1;
+      }
+    }
+    if (unlockedOthersCount === 0) {
+      return setupState.players[targetIdx].allocatedSec;
+    }
+    return Math.max(minSec, totalSec - lockedOthersSum - unlockedOthersCount * minSec);
+  }
+
+  function setPlayerAllocatedSec(targetIdx, desiredSec) {
+    const count = setupState.playerCount;
+    const totalSec = setupState.totalMinutes * 60;
+    const minSec = getMinSec(setupState.totalMinutes, count);
+
+    const others = [];
+    let lockedOthersSum = 0;
+    for (let i = 0; i < count; i++) {
+      if (i === targetIdx) continue;
+      if (setupState.players[i].locked) {
+        lockedOthersSum += setupState.players[i].allocatedSec;
+      } else {
+        others.push(i);
+      }
+    }
+
+    if (others.length === 0) return false;
+
+    const maxAllowed = Math.max(minSec, totalSec - lockedOthersSum - others.length * minSec);
+    const clampedTarget = Math.max(minSec, Math.min(maxAllowed, Math.round(desiredSec)));
+    const prevSec = setupState.players[targetIdx].allocatedSec;
+    if (clampedTarget === prevSec) return false;
+
+    setupState.players[targetIdx].allocatedSec = clampedTarget;
+
+    // Redistribute remaining budget across unlocked others
+    const targetOthersSum = totalSec - lockedOthersSum - clampedTarget;
+    const currentOthersSum = others.reduce((acc, i) => acc + setupState.players[i].allocatedSec, 0);
+    const deltaForOthers = targetOthersSum - currentOthersSum;
+
+    if (deltaForOthers < 0) {
+      // Others need to give up time proportionally to their slack above minSec
+      let toRemove = -deltaForOthers;
+      const slackTotal = others.reduce(
+        (acc, i) => acc + Math.max(0, setupState.players[i].allocatedSec - minSec),
+        0
+      );
+      if (slackTotal > 0) {
+        const removals = others.map((i) => {
+          const slack = Math.max(0, setupState.players[i].allocatedSec - minSec);
+          return Math.min(slack, Math.floor((slack / slackTotal) * toRemove));
+        });
+        others.forEach((i, k) => {
+          setupState.players[i].allocatedSec -= removals[k];
+          toRemove -= removals[k];
+        });
+      }
+      // Distribute any remaining 1s removals from players with the most slack
+      let guard = 0;
+      while (toRemove > 0 && guard < 10000) {
+        guard += 1;
+        const sorted = [...others]
+          .filter((i) => setupState.players[i].allocatedSec > minSec)
+          .sort((a, b) => setupState.players[b].allocatedSec - setupState.players[a].allocatedSec);
+        if (sorted.length === 0) break;
+        for (let k = 0; k < sorted.length && toRemove > 0; k++) {
+          setupState.players[sorted[k]].allocatedSec -= 1;
+          toRemove -= 1;
+        }
+      }
+    } else if (deltaForOthers > 0) {
+      // Others gain time evenly
+      const baseAdd = Math.floor(deltaForOthers / others.length);
+      let rem = deltaForOthers - baseAdd * others.length;
+      others.forEach((i) => {
+        setupState.players[i].allocatedSec += baseAdd;
+      });
+      // Give remainder seconds to players currently with the least time
+      const sorted = [...others].sort(
+        (a, b) => setupState.players[a].allocatedSec - setupState.players[b].allocatedSec
+      );
+      for (let k = 0; k < sorted.length && rem > 0; k++) {
+        setupState.players[sorted[k]].allocatedSec += 1;
+        rem -= 1;
+      }
+    }
+
+    return true;
+  }
+
   function formatTime(ms) {
     if (ms > 0) {
       const totalSec = Math.ceil(ms / 1000);
@@ -309,7 +496,66 @@
   // SETUP RENDERING & INTERACTIONS
   // =========================================================
 
+  function renderAllocationBar() {
+    const isCustom = setupState.splitMode === 'custom';
+    allocationBar.classList.toggle('hidden', !isCustom);
+    if (!isCustom) return;
+
+    allocationBar.innerHTML = '';
+    for (let i = 0; i < setupState.playerCount; i++) {
+      const p = setupState.players[i];
+      const color = getColorById(p.colorId);
+      const seg = document.createElement('div');
+      seg.className = 'allocation-seg';
+      seg.style.flexGrow = String(p.allocatedSec);
+      seg.style.backgroundColor = color.bg;
+      allocationBar.appendChild(seg);
+    }
+  }
+
+  function syncCustomTimeDOM() {
+    if (setupState.splitMode !== 'custom') return;
+    const minSec = getMinSec(setupState.totalMinutes, setupState.playerCount);
+    const totalSec = setupState.totalMinutes * 60;
+    const rows = playerRoster.children;
+
+    for (let i = 0; i < setupState.playerCount; i++) {
+      const p = setupState.players[i];
+      const row = rows[i];
+      if (!row) continue;
+
+      const maxSec = getPlayerMaxSec(i);
+      const canAdjust = !p.locked && maxSec > minSec;
+
+      const badge = row.querySelector('.roster-time-badge');
+      if (badge) badge.textContent = formatTime(p.allocatedSec * 1000);
+
+      const slider = row.querySelector('.time-slider');
+      if (slider) {
+        slider.min = String(minSec);
+        slider.max = String(Math.max(minSec, totalSec - (setupState.playerCount - 1) * minSec));
+        slider.value = String(p.allocatedSec);
+        slider.disabled = !canAdjust;
+      }
+
+      const minusBtn = row.querySelector('.mini-step-minus');
+      if (minusBtn) minusBtn.disabled = !canAdjust || p.allocatedSec <= minSec;
+
+      const plusBtn = row.querySelector('.mini-step-plus');
+      if (plusBtn) plusBtn.disabled = !canAdjust || p.allocatedSec >= maxSec;
+    }
+
+    renderAllocationBar();
+  }
+
   function renderSetup() {
+    const isCustom = setupState.splitMode === 'custom';
+    if (isCustom) {
+      normalizeCustomAllocations();
+    } else {
+      resetEvenAllocations();
+    }
+
     // Player count buttons
     playerCountControl.querySelectorAll('.seg-btn').forEach((btn) => {
       const count = parseInt(btn.dataset.count, 10);
@@ -318,6 +564,14 @@
       btn.setAttribute('aria-checked', String(active));
     });
 
+    // Split mode toggle
+    splitModeToggle.querySelectorAll('.mode-pill').forEach((btn) => {
+      const active = btn.dataset.mode === setupState.splitMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+    btnResetEven.classList.toggle('hidden', !isCustom);
+
     // Total minutes input & preset highlight
     inputTotalMinutes.value = setupState.totalMinutes;
     timePresets.querySelectorAll('.preset-btn').forEach((btn) => {
@@ -325,18 +579,34 @@
       btn.classList.toggle('active', mins === setupState.totalMinutes);
     });
 
-    // Live per-player split
-    const perMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
-    perPlayerPreview.textContent = formatTime(perMs);
+    // Live split callout
+    if (isCustom) {
+      splitLabel.textContent = 'Total time budget';
+      perPlayerPreview.textContent = `${setupState.totalMinutes}:00 max`;
+    } else {
+      splitLabel.textContent = 'Each player gets';
+      const perMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
+      perPlayerPreview.textContent = formatTime(perMs);
+    }
+    renderAllocationBar();
 
     // Player roster
+    const minSec = getMinSec(setupState.totalMinutes, setupState.playerCount);
+    const totalSec = setupState.totalMinutes * 60;
+    const sliderMaxBound = Math.max(minSec, totalSec - (setupState.playerCount - 1) * minSec);
+    const btnStep = getButtonStepSec(setupState.totalMinutes);
+    const sliderStep = getSliderStepSec(setupState.totalMinutes);
+
     playerRoster.innerHTML = '';
     for (let i = 0; i < setupState.playerCount; i++) {
       const p = setupState.players[i];
       const color = getColorById(p.colorId);
 
       const row = document.createElement('div');
-      row.className = 'roster-row';
+      row.className = 'roster-row' + (isCustom ? ' is-custom' : '') + (isCustom && p.locked ? ' is-locked' : '');
+
+      const mainLine = document.createElement('div');
+      mainLine.className = 'roster-main';
 
       const idx = document.createElement('span');
       idx.className = 'roster-index';
@@ -361,7 +631,86 @@
         saveSetupState();
       });
 
-      row.append(idx, swatch, input);
+      const timeBadge = document.createElement('span');
+      timeBadge.className = 'roster-time-badge';
+      timeBadge.textContent = formatTime(p.allocatedSec * 1000);
+
+      mainLine.append(idx, swatch, input, timeBadge);
+
+      if (isCustom) {
+        const lockBtn = document.createElement('button');
+        lockBtn.type = 'button';
+        lockBtn.className = 'lock-btn' + (p.locked ? ' is-locked' : '');
+        lockBtn.setAttribute('aria-pressed', String(p.locked));
+        lockBtn.setAttribute('aria-label', p.locked ? `Unlock ${playerDisplayName(p)}'s time` : `Lock ${playerDisplayName(p)}'s time`);
+        lockBtn.title = p.locked ? 'Unlock time' : 'Lock time while adjusting others';
+        lockBtn.innerHTML = p.locked
+          ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+          : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+        lockBtn.addEventListener('click', () => {
+          setupState.players[i].locked = !setupState.players[i].locked;
+          saveSetupState();
+          renderSetup();
+        });
+        mainLine.appendChild(lockBtn);
+      }
+
+      row.appendChild(mainLine);
+
+      if (isCustom) {
+        const maxSec = getPlayerMaxSec(i);
+        const canAdjust = !p.locked && maxSec > minSec;
+
+        const controls = document.createElement('div');
+        controls.className = 'roster-time-controls';
+
+        const minusBtn = document.createElement('button');
+        minusBtn.type = 'button';
+        minusBtn.className = 'mini-step-btn mini-step-minus';
+        minusBtn.textContent = '−';
+        minusBtn.disabled = !canAdjust || p.allocatedSec <= minSec;
+        minusBtn.setAttribute('aria-label', `Decrease ${playerDisplayName(p)}'s time`);
+        minusBtn.addEventListener('click', () => {
+          if (setPlayerAllocatedSec(i, setupState.players[i].allocatedSec - btnStep)) {
+            saveSetupState();
+            syncCustomTimeDOM();
+          }
+        });
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.className = 'time-slider';
+        slider.style.setProperty('--slider-color', color.bg);
+        slider.min = String(minSec);
+        slider.max = String(sliderMaxBound);
+        slider.step = String(sliderStep);
+        slider.value = String(p.allocatedSec);
+        slider.disabled = !canAdjust;
+        slider.setAttribute('aria-label', `${playerDisplayName(p)}'s time allocation`);
+        slider.addEventListener('input', (e) => {
+          const val = parseInt(e.target.value, 10);
+          setPlayerAllocatedSec(i, val);
+          saveSetupState();
+          syncCustomTimeDOM();
+        });
+
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.className = 'mini-step-btn mini-step-plus';
+        plusBtn.textContent = '+';
+        plusBtn.disabled = !canAdjust || p.allocatedSec >= maxSec;
+        plusBtn.setAttribute('aria-label', `Increase ${playerDisplayName(p)}'s time`);
+        plusBtn.addEventListener('click', () => {
+          if (setPlayerAllocatedSec(i, setupState.players[i].allocatedSec + btnStep)) {
+            saveSetupState();
+            syncCustomTimeDOM();
+          }
+        });
+
+        controls.append(minusBtn, slider, plusBtn);
+        row.appendChild(controls);
+      }
+
       playerRoster.appendChild(row);
     }
 
@@ -420,7 +769,37 @@
   playerCountControl.addEventListener('click', (e) => {
     const btn = e.target.closest('.seg-btn');
     if (!btn) return;
-    setupState.playerCount = clampInt(btn.dataset.count, 2, 6, 4);
+    const prevCount = setupState.playerCount;
+    const nextCount = clampInt(btn.dataset.count, 2, 6, 4);
+    if (nextCount > prevCount && setupState.splitMode === 'custom') {
+      const avgSec = Math.round((setupState.totalMinutes * 60) / nextCount);
+      for (let i = prevCount; i < nextCount; i++) {
+        setupState.players[i].allocatedSec = avgSec;
+        setupState.players[i].locked = false;
+      }
+    }
+    setupState.playerCount = nextCount;
+    saveSetupState();
+    renderSetup();
+  });
+
+  splitModeToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('.mode-pill');
+    if (!btn) return;
+    const nextMode = btn.dataset.mode === 'custom' ? 'custom' : 'even';
+    if (nextMode === setupState.splitMode) return;
+    setupState.splitMode = nextMode;
+    if (nextMode === 'even') {
+      resetEvenAllocations();
+    } else {
+      normalizeCustomAllocations();
+    }
+    saveSetupState();
+    renderSetup();
+  });
+
+  btnResetEven.addEventListener('click', () => {
+    resetEvenAllocations();
     saveSetupState();
     renderSetup();
   });
@@ -437,9 +816,19 @@
     const parsed = parseInt(e.target.value, 10);
     if (!Number.isNaN(parsed) && parsed >= 2 && parsed <= 360) {
       setupState.totalMinutes = parsed;
+      if (setupState.splitMode === 'custom') {
+        normalizeCustomAllocations();
+        perPlayerPreview.textContent = `${setupState.totalMinutes}:00 max`;
+        syncCustomTimeDOM();
+      } else {
+        resetEvenAllocations();
+        const perMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
+        perPlayerPreview.textContent = formatTime(perMs);
+        playerRoster.querySelectorAll('.roster-time-badge').forEach((el) => {
+          el.textContent = formatTime(perMs);
+        });
+      }
       saveSetupState();
-      const perMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
-      perPlayerPreview.textContent = formatTime(perMs);
       timePresets.querySelectorAll('.preset-btn').forEach((btn) => {
         btn.classList.toggle('active', parseInt(btn.dataset.minutes, 10) === setupState.totalMinutes);
       });
@@ -505,17 +894,29 @@
   // =========================================================
 
   function startNewGame() {
-    const initialMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
-    const players = setupState.players.slice(0, setupState.playerCount).map((p) => ({
-      colorId: p.colorId,
-      customName: p.customName,
-      remainingMs: initialMs,
-      lowWarned: initialMs <= LOW_TIME_THRESHOLD_MS + 15_000, // don't chime immediately on tiny test games
-      overtimeWarned: false,
-    }));
+    if (setupState.splitMode === 'custom') {
+      normalizeCustomAllocations();
+    } else {
+      resetEvenAllocations();
+    }
+
+    const fallbackInitialMs = getPerPlayerMs(setupState.totalMinutes, setupState.playerCount);
+    const players = setupState.players.slice(0, setupState.playerCount).map((p) => {
+      const playerInitialMs = setupState.splitMode === 'custom'
+        ? p.allocatedSec * 1000
+        : fallbackInitialMs;
+      return {
+        colorId: p.colorId,
+        customName: p.customName,
+        initialMs: playerInitialMs,
+        remainingMs: playerInitialMs,
+        lowWarned: playerInitialMs <= LOW_TIME_THRESHOLD_MS + 15_000, // don't chime immediately on tiny test games
+        overtimeWarned: false,
+      };
+    });
 
     gameState = {
-      initialMs,
+      initialMs: fallbackInitialMs,
       totalMinutes: setupState.totalMinutes,
       players,
       activeIndex: 0,
@@ -859,8 +1260,9 @@
       statusBadge.className = 'status-badge hidden';
     }
 
-    // Progress bar
-    const pct = Math.max(0, Math.min(100, (ms / gameState.initialMs) * 100));
+    // Progress bar (uses each player's own starting allocation)
+    const playerInitialMs = active.initialMs || gameState.initialMs;
+    const pct = Math.max(0, Math.min(100, (ms / playerInitialMs) * 100));
     progressFill.style.width = `${pct}%`;
 
     // Bottom strip updates

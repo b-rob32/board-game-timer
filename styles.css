@@ -390,14 +390,57 @@ input {
   font-weight: 600;
 }
 
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.split-mode-toggle {
+  display: inline-flex;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-pill {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-pill:hover {
+  color: var(--text-primary);
+}
+
+.mode-pill.active {
+  background: var(--text-primary);
+  color: #111317;
+}
+
 .split-callout {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 11px 14px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.split-callout-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .split-label {
@@ -414,6 +457,22 @@ input {
   color: var(--text-primary);
 }
 
+.allocation-bar {
+  display: flex;
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.allocation-seg {
+  height: 100%;
+  min-width: 4px;
+  transition: flex-grow 0.15s ease;
+}
+
 /* Player Roster */
 .player-roster {
   display: flex;
@@ -423,12 +482,116 @@ input {
 
 .roster-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 7px 10px;
+  transition: border-color 0.15s ease;
+}
+
+.roster-row.is-locked {
+  border-color: rgba(240, 113, 25, 0.42);
+}
+
+.roster-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.roster-time-badge {
+  font-size: 0.95rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  min-width: 48px;
+  text-align: right;
+}
+
+.roster-row.is-custom .roster-time-badge {
+  color: var(--text-primary);
+}
+
+.lock-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.lock-btn:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.lock-btn.is-locked {
+  background: rgba(240, 113, 25, 0.18);
+  border-color: rgba(240, 113, 25, 0.65);
+  color: #ffb074;
+}
+
+.roster-time-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.mini-step-btn {
+  width: 32px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  transition: background 0.12s ease, transform 0.1s ease, opacity 0.15s ease;
+}
+
+.mini-step-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+}
+
+.mini-step-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.mini-step-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.time-slider {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+  cursor: pointer;
+  accent-color: var(--slider-color, var(--accent));
+}
+
+.time-slider:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .roster-index {

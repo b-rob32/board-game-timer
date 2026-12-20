@@ -72,7 +72,10 @@
       <section class="setup-section" aria-labelledby="label-duration">
         <div class="section-label-row">
           <h2 id="label-duration">Max Game Length</h2>
-          <span class="section-hint">Split evenly</span>
+          <div class="split-mode-toggle" id="split-mode-toggle" role="radiogroup" aria-label="Time split mode">
+            <button type="button" class="mode-pill active" data-mode="even" role="radio" aria-checked="true">Even</button>
+            <button type="button" class="mode-pill" data-mode="custom" role="radio" aria-checked="false">Custom</button>
+          </div>
         </div>
 
         <div class="preset-row" id="time-presets" role="group" aria-label="Game duration presets">
@@ -102,8 +105,11 @@
         </div>
 
         <div class="split-callout" aria-live="polite">
-          <span class="split-label">Each player gets</span>
-          <strong id="per-player-preview" class="split-value">15:00</strong>
+          <div class="split-callout-row">
+            <span id="split-label" class="split-label">Each player gets</span>
+            <strong id="per-player-preview" class="split-value">15:00</strong>
+          </div>
+          <div id="allocation-bar" class="allocation-bar hidden" aria-hidden="true"></div>
         </div>
       </section>
 
@@ -111,16 +117,21 @@
       <section class="setup-section" aria-labelledby="label-roster">
         <div class="section-label-row">
           <h2 id="label-roster">Turn Order &amp; Colors</h2>
-          <button type="button" id="btn-shuffle-players" class="text-action-btn" title="Randomize turn order">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="16 3 21 3 21 8"></polyline>
-              <line x1="4" y1="20" x2="21" y2="3"></line>
-              <polyline points="21 16 21 21 16 21"></polyline>
-              <line x1="15" y1="15" x2="21" y2="21"></line>
-              <line x1="4" y1="4" x2="9" y2="9"></line>
-            </svg>
-            Shuffle
-          </button>
+          <div class="section-actions">
+            <button type="button" id="btn-reset-even" class="text-action-btn hidden" title="Reset all players to equal time">
+              Reset Even
+            </button>
+            <button type="button" id="btn-shuffle-players" class="text-action-btn" title="Randomize turn order">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 3 21 3 21 8"></polyline>
+                <line x1="4" y1="20" x2="21" y2="3"></line>
+                <polyline points="21 16 21 21 16 21"></polyline>
+                <line x1="15" y1="15" x2="21" y2="21"></line>
+                <line x1="4" y1="4" x2="9" y2="9"></line>
+              </svg>
+              Shuffle
+            </button>
+          </div>
         </div>
         <div id="player-roster" class="player-roster"></div>
       </section>
