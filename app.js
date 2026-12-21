@@ -172,31 +172,44 @@
   // WAKE LOCK
   // =========================================================
 
+  let wakeLockRequesting = false;
+
   async function requestWakeLock() {
     if (!('wakeLock' in navigator)) return;
-    if (wakeLock) return;
+    if (wakeLock && !wakeLock.released) return;
+    if (wakeLockRequesting) return;
+    wakeLockRequesting = true;
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => {
-        wakeLock = null;
+      const sentinel = await navigator.wakeLock.request('screen');
+      wakeLock = sentinel;
+      sentinel.addEventListener('release', () => {
+        if (wakeLock === sentinel) {
+          wakeLock = null;
+        }
       });
     } catch (_) {
       wakeLock = null;
+    } finally {
+      wakeLockRequesting = false;
     }
   }
 
   function releaseWakeLock() {
     if (wakeLock) {
-      wakeLock.release().catch(() => {});
+      const sentinel = wakeLock;
       wakeLock = null;
+      sentinel.release().catch(() => {});
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
+  function reacquireWakeLockIfRunning() {
     if (document.visibilityState === 'visible' && gameState && !gameState.paused) {
       requestWakeLock();
     }
-  });
+  }
+
+  document.addEventListener('visibilitychange', reacquireWakeLockIfRunning);
+  window.addEventListener('focus', reacquireWakeLockIfRunning);
 
   // =========================================================
   // HELPERS
@@ -1051,6 +1064,7 @@
 
     // Capture exact clock before switching
     tick();
+    requestWakeLock();
 
     // Save undo snapshot
     gameState.history.push({
